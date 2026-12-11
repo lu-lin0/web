@@ -227,29 +227,46 @@
         <a href="index.html" class="nav-link">首頁</a>
     </div>
 
-    <div class="main-container">
-        <h1>手語字典</h1>
-        <p class="subtitle">查詢台灣手語詞彙</p>
+<!-- 左右欄位配置 -->
+<div class="recognition-layout">
 
-        <div class="search-box">
-            <input type="text" id="searchInput" placeholder="🔍 搜尋手語詞彙...">
-            <button type="button" onclick="searchWords()">搜尋</button>
+    <!-- 左側：手語字典主要內容 -->
+    <div class="left-column">
 
-            <div class="category-wrapper">
-                <button type="button" class="category-button" onclick="toggleCategoryMenu()">分類 ▼</button>
+        <div class="main-container">
 
-                <div class="category-menu" id="categoryMenu">
-                    <button type="button" class="category-item" onclick="selectCategory('人物／代詞')">人物／代詞</button>
-                    <button type="button" class="category-item" onclick="selectCategory('禮貌用語')">禮貌用語</button>
-                    <button type="button" class="category-item" onclick="selectCategory('肯定／否定')">肯定／否定</button>
-                    <button type="button" class="category-item" onclick="selectCategory('其他詞彙')">其他詞彙</button>
+            <div class="search-box">
+                <input type="text" id="searchInput" placeholder="🔍 搜尋手語詞彙...">
+                <button type="button" onclick="searchWords()">搜尋</button>
+
+                <div class="category-wrapper">
+                    <button type="button" class="category-button" onclick="toggleCategoryMenu()">分類 ▼</button>
+
+                    <div class="category-menu" id="categoryMenu">
+                        <button type="button" class="category-item" onclick="selectCategory('人物／代詞')">人物／代詞</button>
+                        <button type="button" class="category-item" onclick="selectCategory('禮貌用語')">禮貌用語</button>
+                        <button type="button" class="category-item" onclick="selectCategory('肯定／否定')">肯定／否定</button>
+                        <button type="button" class="category-item" onclick="selectCategory('其他詞彙')">其他詞彙</button>
+                    </div>
                 </div>
             </div>
+
+            <div class="category-title" id="categoryTitle"></div>
+            <div class="word-list" id="wordList"></div>
         </div>
 
-        <div class="category-title" id="categoryTitle"></div>
-        <div class="word-list" id="wordList"></div>
     </div>
+
+    <!-- 右側：選單與連結 -->
+    <div class="right-column">
+        <h3>切換介面</h3>
+        <ul class="link-list">
+            <li><a href="即時辨識介面.html" class="btn-glow">即時辨識</a></li>
+            <li><a href="影片辨識介面.html" class="btn-glow">影片辨識</a></li>
+        </ul>
+    </div>
+
+</div>
 
     <script>
 
