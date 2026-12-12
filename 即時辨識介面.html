@@ -1,409 +1,360 @@
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>即時辨識介面</title>
-    
-   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js" crossorigin="anonymous"></script>
-    
-
-
-    <style>
-
-
-/* 相機畫面顯示區域 */
-.camera-container {
-    position: relative;
-    width: 640px;
-    height: 480px;
-    background-color: #000000;
-    border-radius: 20px;
-    border: 1px solid var(--card-border);
-    overflow: hidden;
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
-}
-#input_video, #output_canvas {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 640px;
-    height: 480px;
-    transform: scaleX(-1); 
-}
-
-
-/* 控制按鈕區塊 */
-.controls {
-    display: flex;
-    gap: 15px;
-    justify-content: center;
-}
-.btn {
-    padding: 12px 28px;
-    font-size: 1rem;
-    font-weight: bold;
-    border: none;
-    border-radius: 50px;
-    cursor: pointer;
-    color: #ffffff;
-    transition: all 0.3s ease;
-    letter-spacing: 1px;
-}
-/*開啟鏡頭按鈕 */
-.btn-start {
-    background: var(--secondary-gradient);
-    box-shadow: 0 4px 15px rgba(56, 239, 125, 0.3);
-}
-.btn-start:hover:not(:disabled) {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 20px rgba(56, 239, 125, 0.5);
-}
-
-/*關閉鏡頭按鈕 */
-.btn-stop {
-    background: linear-gradient(135deg, #ff416c 0%, #ff4b2b 100%);
-    box-shadow: 0 4px 15px rgba(255, 65, 108, 0.3);
-}
-.btn-stop:hover:not(:disabled) {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 20px rgba(255, 65, 108, 0.5);
-}
-
-/*未啟用按鈕 */
-.btn:disabled {
-    background: #555555;
-    opacity: 0.5;
-    cursor: not-allowed;
-    box-shadow: none;
-    transform: none;
-}
-
-    </style>
-    <link href="style.css" rel="stylesheet" type="text/css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>即時辨識介面</title>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" crossorigin="anonymous"></script>
+<style>
+.camera-container { position: relative; width: 640px; height: 480px; background: #000; border-radius: 20px; border: 1px solid var(--card-border); overflow: hidden; box-shadow: 0 12px 30px rgba(0,0,0,.4); }
+#input_video, #output_canvas { position: absolute; top: 0; left: 0; width: 640px; height: 480px; transform: scaleX(-1); }
+.controls { display: flex; gap: 15px; justify-content: center; }
+.btn { padding: 12px 28px; font-size: 1rem; font-weight: bold; border: none; border-radius: 50px; cursor: pointer; color: #fff; transition: all .3s ease; letter-spacing: 1px; }
+.btn-start { background: var(--secondary-gradient); box-shadow: 0 4px 15px rgba(56,239,125,.3); }
+.btn-start:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(56,239,125,.5); }
+.btn-stop { background: linear-gradient(135deg,#ff416c 0%,#ff4b2b 100%); box-shadow: 0 4px 15px rgba(255,65,108,.3); }
+.btn-stop:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(255,65,108,.5); }
+.btn:disabled { background: #555; opacity: .5; cursor: not-allowed; box-shadow: none; transform: none; }
+</style>
+<link href="style.css" rel="stylesheet" type="text/css">
 </head>
 <body>
-
-    <div id="header">
-        <a href="主介面.html" class="nav-link">首頁</a>
+<div id="header"><a href="主介面.html" class="nav-link">首頁</a></div>
+<div class="recognition-layout">
+  <div class="left-column">
+    <div class="camera-container">
+      <video id="input_video" playsinline muted style="display:none;"></video>
+      <canvas id="output_canvas" width="640" height="480"></canvas>
     </div>
-
-    <div class="recognition-layout">
-    
-    <!-- 主區塊：相機、控制按鈕、預測文字-->
-    <div class="left-column">
-        
-        <!--相機畫面 -->
-        <div class="camera-container">
-            <video id="input_video" playsinline muted style="display:none;"></video>
-            <canvas id="output_canvas" width="640" height="480"></canvas>
-        </div>
-
-        <!--控制按鈕區塊 -->
-        <div class="controls">
-            <button id="startBtn" class="btn btn-start" onclick="startCamera()">開啟鏡頭</button>
-            <button id="stopBtn" class="btn btn-stop" onclick="stopCamera()" disabled>關閉鏡頭</button>
-        </div>
-
-        <!--預測文字卡片 -->
-        <div class="prediction-card">
-            <div class="prediction-title">後端辨識結果</div>
-            <div id="result" class="prediction-text">鏡頭未開啟</div>
-        </div>
-
-    </div> 
-
-    <!--連結放置區 -->
-    <div class="right-column">
-        <h3>切換介面</h3>
-        <ul class="link-list">
-                <li><a href="影片辨識介面.html" class="btn-glow">影片辨識</a></li>
-                <li><a href="手語字典.html" class="btn-dictionary">手語字典</a></li>
-
-            </ul>
+    <div class="controls">
+      <button id="startBtn" class="btn btn-start" disabled>開啟鏡頭</button>
+      <button id="stopBtn" class="btn btn-stop" disabled>關閉鏡頭</button>
     </div>
-
+    <div class="prediction-card">
+      <div class="prediction-title">辨識結果</div>
+      <div id="result" class="prediction-text">模型載入中...</div>
+    </div>
+  </div>
+  <div class="right-column">
+    <h3>切換介面</h3>
+    <ul class="link-list">
+      <li><a href="影片辨識介面.html" class="btn-glow">影片辨識</a></li>
+      <li><a href="手語字典.html" class="btn-dictionary">手語字典</a></li>
+    </ul>
+  </div>
 </div>
+<script>
+// ===== 模型設定 =====
+const MODEL_URL = "./tfjs_output_21_fixed/model.json";
+const LABELS_URL = "./tfjs_output_21_fixed/labels.json";
+let LABELS = [];               
+const CONF_THRESHOLD = 0.5;    // 低於此信心度視為不確定
+const MIN_HAND_FRAMES = 8;     // 有手的畫面少於此數不推論
 
-
-
-    <!--主程式 -->
-    <script>
-const videoElement = document.getElementById('input_video');
-const canvasElement = document.getElementById('output_canvas');
-const canvasCtx = canvasElement.getContext('2d');
-const resultDiv = document.getElementById('result');
-const startBtn = document.getElementById('startBtn');
-const stopBtn = document.getElementById('stopBtn');
-
-let stream = null;
-let animationFrameId = null;
-let holistic = null;
-let ws = null;
-
-let isProcessing = false;
-let lastProcessingTime = 0;
 const TARGET_FPS = 20;
 const FRAME_INTERVAL = 1000 / TARGET_FPS;
+const FEATURE_DIM = 198;
 
-// 1. POSE 關鍵點 (6個點 * 4值 = 24維)
+const END_AFTER_LOST = 10;     // 連續幾幀沒有手（約 0.5 秒），視為動作結束
+const MAX_FRAMES = 100;        // 手一直舉著時，最長約 5 秒就先辨識
+
+const $ = (id) => document.getElementById(id);
+const videoElement = $('input_video');
+const canvasElement = $('output_canvas');
+const canvasCtx = canvasElement.getContext('2d');
+const resultDiv = $('result');
+const startBtn = $('startBtn');
+const stopBtn = $('stopBtn');
+
+let model = null, seqLen = 0, holistic = null;
+let sequence = [], handFrames = 0, lostCount = 0, stream = null;
+let running = false, animationFrameId = null;
+let isProcessing = false, lastProcessingTime = 0;
+
 const POSE_INDICES = [11, 12, 13, 14, 15, 16];
-
-// 2. 對齊 config.py 的 FACE_INDEX 字典定義
-const FACE_INDEX_CONFIG = {
-    "right_eyebrow": [46, 52, 55, 107, 105, 70],
-    "left_eyebrow": [276, 282, 285, 336, 334, 300],
-    "right_eye": [33, 145, 133, 158, 159],
-    "left_eye": [362, 374, 263, 386, 385],
-    "nose": [6, 129, 98, 2, 327, 358],
-    "mouth": [61, 91, 17, 321, 291, 267, 0, 37],
-    "forehead": [9, 284, 297, 10, 67, 54],
-    "chin": [152, 400, 431, 406, 18, 182, 211, 176]
+const FACE_REGION_INDICES = {
+  right_eyebrow: [46, 52, 55, 107, 105, 70],
+  left_eyebrow: [276, 282, 285, 336, 334, 300],
+  right_eye: [33, 145, 133, 158, 159],
+  left_eye: [362, 374, 263, 386, 385],
+  nose: [6, 129, 98, 2, 327, 358],
+  mouth: [61, 91, 17, 321, 291, 267, 0, 37],
+  forehead: [9, 284, 297, 10, 67, 54],
+  chin: [152, 400, 431, 406, 18, 182, 211, 176]
 };
 
-// 將 config.py 的 FACE_INDEX 展開成陣列清單
-const ALL_CONFIG_FACE_INDICES = Object.values(FACE_INDEX_CONFIG).flat();
+function showResult(text, color = "#00f2fe") {
+  resultDiv.innerText = text;
+  resultDiv.style.color = color;
+}
 
-// 取前 16 個點填補至 198 維特徵中 (16點 * 3 = 48維)
-const FEATURE_FACE_INDICES = ALL_CONFIG_FACE_INDICES.slice(0, 16);
+function updateButtons() {
+  startBtn.disabled = running || !model;
+  stopBtn.disabled = !running;
+}
+
+// ===== 模型載入與推論 =====
+async function loadModel() {
+  try {
+    await tf.ready();
+    const info = await (await fetch(MODEL_URL)).json();
+    model = info.format === "graph-model"
+      ? await tf.loadGraphModel(MODEL_URL)
+      : await tf.loadLayersModel(MODEL_URL);
+
+    const shape = model.inputs[0].shape; 
+    if (model.inputs.length !== 1 || shape.length !== 3 || shape[1] <= 0 || shape[2] !== FEATURE_DIM) {
+      throw new Error(`模型輸入為 ${JSON.stringify(shape)}，網頁提供的是 [1, 幀數, ${FEATURE_DIM}]`);
+    }
+    seqLen = shape[1];
+    console.log("模型輸入形狀:", shape);
+
+    try {
+      const res = await fetch(LABELS_URL);
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json)) {
+          LABELS = json;
+        } else {
+          LABELS = [];
+          for (const [k, v] of Object.entries(json)) {
+            if (typeof v === "number") LABELS[v] = k;
+            else LABELS[Number(k)] = v;
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("標籤檔讀取失敗:", e);
+    }
+
+    showResult("模型已就緒，請開啟鏡頭");
+  } catch (err) {
+    model = null;
+    console.error("模型載入失敗:", err);
+    showResult(`模型載入失敗：${err.message}`, "#ff3333");
+  }
+  updateButtons();
+}
+
+function predict() {
+  if (handFrames < MIN_HAND_FRAMES) return false;
+
+  // 從整支影片等間隔取出 seqLen 幀（對應 config.py 的 TFC = 30）
+  const step = (sequence.length - 1) / Math.max(seqLen - 1, 1);
+  const frames = Array.from({ length: seqLen }, (_, i) => sequence[Math.round(i * step)]);
+
+  let probs = tf.tidy(() => {
+    const input = tf.tensor3d([frames], [1, seqLen, FEATURE_DIM]);
+    const output = model.predict(input);
+    return Array.from((Array.isArray(output) ? output[0] : output).dataSync());
+  });
+
+  // 若模型輸出不是機率（沒有 softmax 層）
+  const sum = probs.reduce((a, b) => a + b, 0);
+  if (probs.some((p) => p < 0) || Math.abs(sum - 1) > 0.01) {
+    const max = Math.max(...probs);
+    const exps = probs.map((p) => Math.exp(p - max));
+    const total = exps.reduce((a, b) => a + b, 0);
+    probs = exps.map((p) => p / total);
+  }
+
+  const best = probs.indexOf(Math.max(...probs));
+  const confidence = (probs[best] * 100).toFixed(1);
+  const label = LABELS[best] ?? `類別 ${best}`;
+  console.log(`[TSL] ${label} (${confidence}%)`);
+  showResult(probs[best] >= CONF_THRESHOLD ? `${label} (${confidence}%)` : `不確定 (${confidence}%)`);
+  return true;
+}
+
+function resetSequence() {
+  sequence = [];
+  handFrames = 0;
+  lostCount = 0;
+}
+
+function finishGesture() {
+  // 去掉結尾沒有手的幀，再辨識這一段
+  if (lostCount) sequence.splice(-lostCount);
+  predict();
+  resetSequence();
+}
+
+function collectFrame(results) {
+  const hasHand = results.leftHandLandmarks || results.rightHandLandmarks;
+  if (!hasHand && !sequence.length) return;
+  sequence.push(extractNormalizedKeypoints(results));
+  if (hasHand) {
+    handFrames++;
+    lostCount = 0;
+  } else {
+    lostCount++;
+  }
+  if (lostCount >= END_AFTER_LOST || sequence.length >= MAX_FRAMES) finishGesture();
+}
+
+// ===== 特徵提取 =====
+function averagePoint(points) {
+  const valid = points.filter(Boolean);
+  if (!valid.length) return null;
+  const sum = valid.reduce((a, p) => ({ x: a.x + p.x, y: a.y + p.y, z: a.z + (p.z || 0) }), { x: 0, y: 0, z: 0 });
+  return { x: sum.x / valid.length, y: sum.y / valid.length, z: sum.z / valid.length };
+}
+
+function getFaceReferencePoints(results) {
+  const face = results.faceLandmarks;
+  if (!face || !face.length) return null;
+  const out = {};
+  for (const [name, indices] of Object.entries(FACE_REGION_INDICES)) {
+    const p = averagePoint(indices.map((i) => face[i]));
+    if (p) out[name] = p;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function getHandFaceFeatures(hand, facePoints, width) {
+  const names = Object.keys(FACE_REGION_INDICES);
+  if (!hand || !facePoints) return new Array(names.length * 3).fill(0);
+  return names.flatMap((name) => {
+    const f = facePoints[name];
+    return f ? [(hand.x - f.x) / width, (hand.y - f.y) / width, (hand.z - f.z) / width] : [0, 0, 0];
+  });
+}
+
+function extractNormalizedKeypoints(results) {
+  const features = [];
+  let cx = 0, cy = 0, cz = 0, sw = 1;
+  const pose = results.poseLandmarks;
+
+  if (pose && pose.length > 16) {
+    const l = pose[11], r = pose[12];
+    if (l && r) {
+      sw = Math.hypot(l.x - r.x, l.y - r.y);
+      if (sw < 1e-6) sw = 1;
+      cx = (l.x + r.x) / 2;
+      cy = (l.y + r.y) / 2;
+      cz = ((l.z || 0) + (r.z || 0)) / 2;
+    }
+    for (const i of POSE_INDICES) {
+      const p = pose[i];
+      if (p) features.push((p.x - cx) / sw, (p.y - cy) / sw, ((p.z || 0) - cz) / sw, p.visibility || 0);
+      else features.push(0, 0, 0, 0);
+    }
+  } else {
+    features.push(...new Array(24).fill(0));
+  }
+
+  for (const hand of [results.leftHandLandmarks, results.rightHandLandmarks]) {
+    if (hand && hand.length === 21) {
+      for (const p of hand) features.push((p.x - cx) / sw, (p.y - cy) / sw, (p.z || 0) / sw);
+    } else {
+      features.push(...new Array(63).fill(0));
+    }
+  }
+
+  const facePoints = getFaceReferencePoints(results);
+  for (const hand of [results.leftHandLandmarks, results.rightHandLandmarks]) {
+    features.push(...getHandFaceFeatures(hand ? averagePoint(hand) : null, facePoints, sw));
+  }
+  return features;
+}
+
+// ===== MediaPipe 與繪圖 =====
+function drawPoints(points, color, radius) {
+  const { width, height } = canvasElement;
+  canvasCtx.fillStyle = color;
+  for (const p of points) {
+    if (!p) continue;
+    canvasCtx.beginPath();
+    canvasCtx.arc(p.x * width, p.y * height, radius, 0, 2 * Math.PI);
+    canvasCtx.fill();
+  }
+}
 
 function initMediaPipe() {
-    if (holistic) return;
-
-    holistic = new Holistic({
-        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`
-    });
-
-    holistic.setOptions({
-        modelComplexity: 0,
-        smoothLandmarks: true,
-        minDetectionConfidence: 0.3, 
-        minTrackingConfidence: 0.3,  
-        refineLandmarks: true
-    });
-
-    holistic.onResults((results) => {
-        try {
-            canvasCtx.save();
-            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
-            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
-
-            const width = canvasElement.width;
-            const height = canvasElement.height;
-
-            // 1. 🎯 肩膀與手臂特徵點 (6點 - 亮橘色)
-            if (results.poseLandmarks) {
-                canvasCtx.fillStyle = "#FF9900";
-                for (let i = 0; i < POSE_INDICES.length; i++) {
-                    const lm = results.poseLandmarks[POSE_INDICES[i]];
-                    if (lm) {
-                        canvasCtx.beginPath();
-                        canvasCtx.arc(lm.x * width, lm.y * height, 4, 0, 2 * Math.PI);
-                        canvasCtx.fill();
-                    }
-                }
-            }
-
-            // 2. 🎯 左手掌特徵點 (21點 - 青色)
-            if (results.leftHandLandmarks && results.leftHandLandmarks.length > 0) {
-                canvasCtx.fillStyle = "#00FFCC";
-                for (let i = 0; i < results.leftHandLandmarks.length; i++) {
-                    const lm = results.leftHandLandmarks[i];
-                    if (lm) {
-                        canvasCtx.beginPath();
-                        canvasCtx.arc(lm.x * width, lm.y * height, 3.5, 0, 2 * Math.PI);
-                        canvasCtx.fill();
-                    }
-                }
-            }
-
-            // 3. 🎯 右手掌特徵點 (21點 - 黃綠色)
-            if (results.rightHandLandmarks && results.rightHandLandmarks.length > 0) {
-                canvasCtx.fillStyle = "#38EF7D";
-                for (let i = 0; i < results.rightHandLandmarks.length; i++) {
-                    const lm = results.rightHandLandmarks[i];
-                    if (lm) {
-                        canvasCtx.beginPath();
-                        canvasCtx.arc(lm.x * width, lm.y * height, 3.5, 0, 2 * Math.PI);
-                        canvasCtx.fill();
-                    }
-                }
-            }
-
-            canvasCtx.restore();
-
-            // --------------------------------------------------------
-            // 198 維特徵打包 (對齊 FastAPI 後端模型)
-            // --------------------------------------------------------
-            let landmarksData = new Array(198).fill(0);
-            let idx = 0;
-
-            // POSE (24維)
-            if (results.poseLandmarks) {
-                for (let i = 0; i < POSE_INDICES.length; i++) {
-                    const lm = results.poseLandmarks[POSE_INDICES[i]];
-                    if (lm) {
-                        landmarksData[idx++] = lm.x;
-                        landmarksData[idx++] = lm.y;
-                        landmarksData[idx++] = lm.z;
-                        landmarksData[idx++] = lm.visibility || 0;
-                    } else { idx += 4; }
-                }
-            } else { idx += 24; }
-
-            // LEFT HAND (63維)
-            if (results.leftHandLandmarks) {
-                for (let i = 0; i < results.leftHandLandmarks.length; i++) {
-                    const lm = results.leftHandLandmarks[i];
-                    landmarksData[idx++] = lm.x;
-                    landmarksData[idx++] = lm.y;
-                    landmarksData[idx++] = lm.z;
-                }
-            } else { idx += 63; }
-
-            // RIGHT HAND (63維)
-            if (results.rightHandLandmarks) {
-                for (let i = 0; i < results.rightHandLandmarks.length; i++) {
-                    const lm = results.rightHandLandmarks[i];
-                    landmarksData[idx++] = lm.x;
-                    landmarksData[idx++] = lm.y;
-                    landmarksData[idx++] = lm.z;
-                }
-            } else { idx += 63; }
-
-            // FACE (48維 - 使用 FEATURE_FACE_INDICES 打包)
-            if (results.faceLandmarks) {
-                for (let i = 0; i < FEATURE_FACE_INDICES.length; i++) {
-                    const lm = results.faceLandmarks[FEATURE_FACE_INDICES[i]];
-                    if (lm) {
-                        landmarksData[idx++] = lm.x;
-                        landmarksData[idx++] = lm.y;
-                        landmarksData[idx++] = lm.z;
-                    } else { idx += 3; }
-                }
-            } else { idx += 48; }
-
-            while (idx < 198) landmarksData[idx++] = 0;
-            landmarksData = landmarksData.slice(0, 198);
-
-            // 💡 持續發送資料至 WebSocket，由後端統一判斷全 0 與預測結果
-            if (ws && ws.readyState === WebSocket.OPEN) {
-                ws.send(JSON.stringify({ landmarks: landmarksData }));
-            }
-
-        } catch (err) {
-            console.error("Canvas 繪圖異常:", err);
-        } finally {
-            isProcessing = false;
-        }
-    });
-}
-
-function drawLandmarks(landmarks, color) {
-    canvasCtx.fillStyle = color;
-    for (let lm of landmarks) {
-        const x = lm.x * canvasElement.width;
-        const y = lm.y * canvasElement.height;
-        canvasCtx.beginPath();
-        canvasCtx.arc(x, y, 3, 0, 2 * Math.PI);
-        canvasCtx.fill();
+  if (holistic) return;
+  holistic = new Holistic({
+    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`
+  });
+  holistic.setOptions({
+    modelComplexity: 1,
+    smoothLandmarks: true,
+    minDetectionConfidence: 0.5,
+    minTrackingConfidence: 0.5,
+    refineLandmarks: true
+  });
+  holistic.onResults((results) => {
+    try {
+      canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+      canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+      if (results.poseLandmarks) drawPoints(POSE_INDICES.map((i) => results.poseLandmarks[i]), "#FF9900", 3.5);
+      drawPoints(results.leftHandLandmarks || [], "#00FFCC", 3);
+      drawPoints(results.rightHandLandmarks || [], "#38EF7D", 3);
+      drawPoints(Object.values(getFaceReferencePoints(results) || {}), "#00D2FF", 4);
+      if (running) collectFrame(results);
+    } catch (err) {
+      console.error("影片特徵提取或推論異常:", err);
+      showResult(`辨識錯誤：${err.message}`, "#ff3333");
     }
+  });
 }
 
+// ===== 鏡頭控制 =====
 async function processFrame() {
-    if (!stream) return;
-
-    const now = Date.now();
-    if (!isProcessing && (now - lastProcessingTime >= FRAME_INTERVAL)) {
-        if (videoElement.readyState >= 2) {
-            isProcessing = true;
-            lastProcessingTime = now;
-            await holistic.send({ image: videoElement });
-        }
+  if (!running) return;
+  const now = performance.now();
+  if (!isProcessing && videoElement.readyState >= 2 && now - lastProcessingTime >= FRAME_INTERVAL) {
+    isProcessing = true;
+    lastProcessingTime = now;
+    try {
+      await holistic.send({ image: videoElement });
+    } catch (err) {
+      console.error("MediaPipe 處理失敗:", err);
+    } finally {
+      isProcessing = false;
     }
-
-    animationFrameId = requestAnimationFrame(processFrame);
+  }
+  if (running) animationFrameId = requestAnimationFrame(processFrame);
 }
 
 async function startCamera() {
-    try {
-        resultDiv.innerText = "正在連線後端...";
-        resultDiv.style.color = "#00f2fe";
-
-        ws = new WebSocket("wss://sign-language-backend-qr5o.onrender.com/ws/predict");
-        
-        ws.onopen = () => {
-            resultDiv.innerText = "已連線至後端，等待手勢...";
-            resultDiv.style.color = "#00ffcc";
-        };
-
-        ws.onmessage = (event) => {
-            try {
-                const data = JSON.parse(event.data);
-                resultDiv.innerText = `${data.prediction} ${data.confidence ? '(' + data.confidence + '%)' : ''}`;
-                resultDiv.style.color = "#00f2fe";
-            } catch (e) {
-                console.error("解析回應錯誤:", e);
-            }
-        };
-
-        ws.onerror = (error) => {
-            console.error("WebSocket 錯誤:", error);
-            resultDiv.innerText = "後端連線失敗！請檢查 Python main.py";
-            resultDiv.style.color = "#ff3333";
-        };
-
-        ws.onclose = () => {
-            console.log("WebSocket 連線關閉");
-        };
-
-        initMediaPipe();
-
-        stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 640 }, height: { ideal: 480 } },
-            audio: false
-        });
-
-        videoElement.srcObject = stream;
-        await videoElement.play();
-
-        startBtn.disabled = true;
-        stopBtn.disabled = false;
-
-        processFrame();
-
-    } catch (error) {
-        console.error("啟動失敗:", error);
-        resultDiv.innerText = "相機開啟失敗，請確認權限";
-        resultDiv.style.color = "#ff3333";
-    }
+  if (running || !model) return;
+  startBtn.disabled = true;
+  try {
+    initMediaPipe();
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 640 }, height: { ideal: 480 } },
+      audio: false
+    });
+    videoElement.srcObject = stream;
+    await videoElement.play();
+    resetSequence();
+    running = true;
+    updateButtons();
+    showResult("請做一個手語動作，做完把手放下", "#00ffcc");
+    processFrame();
+  } catch (err) {
+    console.error("啟動失敗:", err);
+    stopCamera();
+    showResult("相機開啟失敗，請重試", "#ff3333");
+  }
 }
 
 function stopCamera() {
-    if (animationFrameId) {
-        cancelAnimationFrame(animationFrameId);
-        animationFrameId = null;
-    }
-
-    if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-        videoElement.srcObject = null;
-        stream = null;
-    }
-
-    if (ws) {
-        ws.close();
-        ws = null;
-    }
-
-    isProcessing = false;
-    canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
-    
-    resultDiv.innerText = "鏡頭未開啟";
-    resultDiv.style.color = "#00f2fe";
-    startBtn.disabled = false;
-    stopBtn.disabled = true;
+  running = false;
+  cancelAnimationFrame(animationFrameId);
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  videoElement.srcObject = null;
+  resetSequence();
+  canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+  updateButtons();
+  showResult("鏡頭已關閉");
 }
+
+startBtn.addEventListener('click', startCamera);
+stopBtn.addEventListener('click', stopCamera);
+loadModel();
 </script>
 </body>
 </html>
