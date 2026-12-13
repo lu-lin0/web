@@ -6,6 +6,7 @@
 <title>即時辨識介面</title>
 <script src="https://cdn.jsdelivr.net/npm/@mediapipe/holistic/holistic.js" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js" crossorigin="anonymous"></script>
+<script src="tsl_common.js"></script>
 <style>
 .camera-container { position: relative; width: 640px; height: 480px; background: #000; border-radius: 20px; border: 1px solid var(--card-border); overflow: hidden; box-shadow: 0 12px 30px rgba(0,0,0,.4); }
 #input_video, #output_canvas { position: absolute; top: 0; left: 0; width: 640px; height: 480px; transform: scaleX(-1); }
@@ -45,19 +46,12 @@
   </div>
 </div>
 <script>
-// ===== 模型設定 =====
-const MODEL_URL = "./tfjs_output/model.json";
-const LABELS_URL = "./tfjs_output/labels.json";
-let LABELS = [];               
-const CONF_THRESHOLD = 0.5;    // 低於此信心度視為不確定
-const MIN_HAND_FRAMES = 8;     // 有手的畫面少於此數不推論
 
+const CONF_THRESHOLD = 50;     // 詞彙分類信心度 (%)，低於此值顯示「不確定」
+const MIN_HAND_FRAMES = 8;     // 有手的畫面少於此數不推論
 const TARGET_FPS = 20;
 const FRAME_INTERVAL = 1000 / TARGET_FPS;
-const FEATURE_DIM = 198;
-const MODEL_DIM = FEATURE_DIM * 2; 
-
-const END_AFTER_LOST = 10;     // 連續幾幀沒有手（約 0.5 秒），視為動作結束
+const END_AFTER_LOST = 10;     // 連續幾幀沒有手（約 0.5 秒）視為動作結束
 const MAX_FRAMES = 100;        // 手一直舉著時，最長約 5 秒就先辨識
 
 const $ = (id) => document.getElementById(id);
@@ -68,70 +62,30 @@ const resultDiv = $('result');
 const startBtn = $('startBtn');
 const stopBtn = $('stopBtn');
 
-let model = null, seqLen = 0, holistic = null;
+let modelReady = false, holistic = null;
 let sequence = [], handFrames = 0, lostCount = 0, stream = null;
 let running = false, animationFrameId = null;
 let isProcessing = false, lastProcessingTime = 0;
 
-const POSE_INDICES = [11, 12, 13, 14, 15, 16];
-const FACE_REGION_INDICES = {
-  right_eyebrow: [46, 52, 55, 107, 105, 70],
-  left_eyebrow: [276, 282, 285, 336, 334, 300],
-  right_eye: [33, 145, 133, 158, 159],
-  left_eye: [362, 374, 263, 386, 385],
-  nose: [6, 129, 98, 2, 327, 358],
-  mouth: [61, 91, 17, 321, 291, 267, 0, 37],
-  forehead: [9, 284, 297, 10, 67, 54],
-  chin: [152, 400, 431, 406, 18, 182, 211, 176]
-};
+function updateButtons() {
+  startBtn.disabled = running || !modelReady;
+  stopBtn.disabled = !running;
+}
 
 function showResult(text, color = "#00f2fe") {
   resultDiv.innerText = text;
   resultDiv.style.color = color;
 }
 
-function updateButtons() {
-  startBtn.disabled = running || !model;
-  stopBtn.disabled = !running;
-}
-
-// ===== 模型載入與推論 =====
+// ===== 載入 Cascade A（群組分類 + 各群組詞彙分類）=====
 async function loadModel() {
   try {
-    await tf.ready();
-    const info = await (await fetch(MODEL_URL)).json();
-    model = info.format === "graph-model"
-      ? await tf.loadGraphModel(MODEL_URL)
-      : await tf.loadLayersModel(MODEL_URL);
-
-    const shape = model.inputs[0].shape; 
-    if (model.inputs.length !== 1 || shape.length !== 3 || shape[1] <= 0 || shape[2] !== MODEL_DIM) {
-      throw new Error(`模型輸入為 ${JSON.stringify(shape)}，網頁提供的是 [1, 幀數, ${MODEL_DIM}]`);
-    }
-    seqLen = shape[1];
-    console.log("模型輸入形狀:", shape);
-
-    try {
-      const res = await fetch(LABELS_URL);
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json)) {
-          LABELS = json;
-        } else {
-          LABELS = [];
-          for (const [k, v] of Object.entries(json)) {
-            if (typeof v === "number") LABELS[v] = k;
-            else LABELS[Number(k)] = v;
-          }
-        }
-      }
-    } catch (e) {
-      console.warn("標籤檔讀取失敗:", e);
-    }
-
+    await Cascade.load();
+    modelReady = true;
+    console.log("Cascade 載入完成，群組:", Cascade.cfg.group_names);
     showResult("模型已就緒，請開啟鏡頭");
   } catch (err) {
-    model = null;
+    modelReady = false;
     console.error("模型載入失敗:", err);
     showResult(`模型載入失敗：${err.message}`, "#ff3333");
   }
@@ -139,35 +93,11 @@ async function loadModel() {
 }
 
 function predict() {
-  if (handFrames < MIN_HAND_FRAMES) return false;
-
-  // 從整支影片等間隔取出 seqLen 幀（對應 config.py 的 TFC = 30）
-  const step = (sequence.length - 1) / Math.max(seqLen - 1, 1);
-  const frames = Array.from({ length: seqLen }, (_, i) => sequence[Math.round(i * step)]);
-
-  // 每幀接上 198 維有效性遮罩：有偵測到 = 1，缺失（補 0）= 0
-  const input396 = frames.map((f) => f.concat(f.map((v) => (v !== 0 ? 1 : 0))));
-
-  let probs = tf.tidy(() => {
-    const input = tf.tensor3d([input396], [1, seqLen, MODEL_DIM]);
-    const output = model.predict(input);
-    return Array.from((Array.isArray(output) ? output[0] : output).dataSync());
-  });
-
-  // 若模型輸出不是機率（沒有 softmax 層）
-  const sum = probs.reduce((a, b) => a + b, 0);
-  if (probs.some((p) => p < 0) || Math.abs(sum - 1) > 0.01) {
-    const max = Math.max(...probs);
-    const exps = probs.map((p) => Math.exp(p - max));
-    const total = exps.reduce((a, b) => a + b, 0);
-    probs = exps.map((p) => p / total);
-  }
-
-  const best = probs.indexOf(Math.max(...probs));
-  const confidence = (probs[best] * 100).toFixed(1);
-  const label = LABELS[best] ?? `類別 ${best}`;
-  console.log(`[TSL] ${label} (${confidence}%)`);
-  showResult(probs[best] >= CONF_THRESHOLD ? `${label} (${confidence}%)` : `不確定 (${confidence}%)`);
+  if (handFrames < MIN_HAND_FRAMES || sequence.length < 10) return false;
+  const r = Cascade.predict(sequence);
+  const conf = r.confidence.toFixed(1);
+  console.log(`[TSL] ${r.label} (${conf}%) | ${r.group} ${r.groupConfidence.toFixed(1)}%`);
+  showResult(r.confidence >= CONF_THRESHOLD ? `${r.label} (${conf}%)` : `不確定 (${conf}%)`);
   return true;
 }
 
@@ -177,93 +107,6 @@ function resetSequence() {
   lostCount = 0;
 }
 
-function finishGesture() {
-  // 去掉結尾沒有手的幀，再辨識這一段
-  if (lostCount) sequence.splice(-lostCount);
-  predict();
-  resetSequence();
-}
-
-function collectFrame(results) {
-  const hasHand = results.leftHandLandmarks || results.rightHandLandmarks;
-  if (!hasHand && !sequence.length) return;
-  sequence.push(extractNormalizedKeypoints(results));
-  if (hasHand) {
-    handFrames++;
-    lostCount = 0;
-  } else {
-    lostCount++;
-  }
-  if (lostCount >= END_AFTER_LOST || sequence.length >= MAX_FRAMES) finishGesture();
-}
-
-// ===== 特徵提取 =====
-function averagePoint(points) {
-  const valid = points.filter(Boolean);
-  if (!valid.length) return null;
-  const sum = valid.reduce((a, p) => ({ x: a.x + p.x, y: a.y + p.y, z: a.z + (p.z || 0) }), { x: 0, y: 0, z: 0 });
-  return { x: sum.x / valid.length, y: sum.y / valid.length, z: sum.z / valid.length };
-}
-
-function getFaceReferencePoints(results) {
-  const face = results.faceLandmarks;
-  if (!face || !face.length) return null;
-  const out = {};
-  for (const [name, indices] of Object.entries(FACE_REGION_INDICES)) {
-    const p = averagePoint(indices.map((i) => face[i]));
-    if (p) out[name] = p;
-  }
-  return Object.keys(out).length ? out : null;
-}
-
-function getHandFaceFeatures(hand, facePoints, width) {
-  const names = Object.keys(FACE_REGION_INDICES);
-  if (!hand || !facePoints) return new Array(names.length * 3).fill(0);
-  return names.flatMap((name) => {
-    const f = facePoints[name];
-    return f ? [(hand.x - f.x) / width, (hand.y - f.y) / width, (hand.z - f.z) / width] : [0, 0, 0];
-  });
-}
-
-function extractNormalizedKeypoints(results) {
-  const features = [];
-  let cx = 0, cy = 0, cz = 0, sw = 1;
-  const pose = results.poseLandmarks;
-
-  if (pose && pose.length > 16) {
-    const l = pose[11], r = pose[12];
-    if (l && r) {
-      sw = Math.hypot(l.x - r.x, l.y - r.y);
-      if (sw < 1e-6) sw = 1;
-      cx = (l.x + r.x) / 2;
-      cy = (l.y + r.y) / 2;
-      cz = ((l.z || 0) + (r.z || 0)) / 2;
-    }
-    for (const i of POSE_INDICES) {
-      const p = pose[i];
-      if (p) features.push((p.x - cx) / sw, (p.y - cy) / sw, ((p.z || 0) - cz) / sw, p.visibility || 0);
-      else features.push(0, 0, 0, 0);
-    }
-  } else {
-    features.push(...new Array(24).fill(0));
-  }
-
-  for (const hand of [results.leftHandLandmarks, results.rightHandLandmarks]) {
-    if (hand && hand.length === 21) {
-      for (const p of hand) features.push((p.x - cx) / sw, (p.y - cy) / sw, (p.z || 0) / sw);
-    } else {
-      features.push(...new Array(63).fill(0));
-    }
-  }
-
-  const facePoints = getFaceReferencePoints(results);
-  for (const hand of [results.leftHandLandmarks, results.rightHandLandmarks]) {
-    features.push(...getHandFaceFeatures(hand ? averagePoint(hand) : null, facePoints, sw));
-  }
-  return features;
-}
-
-// ===== MediaPipe 與繪圖 =====
 function drawPoints(points, color, radius) {
   const { width, height } = canvasElement;
   canvasCtx.fillStyle = color;
@@ -277,15 +120,10 @@ function drawPoints(points, color, radius) {
 
 function initMediaPipe() {
   if (holistic) return;
-  holistic = new Holistic({
-    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}`
-  });
+  holistic = new Holistic({ locateFile: (f) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${f}` });
   holistic.setOptions({
-    modelComplexity: 1,
-    smoothLandmarks: true,
-    minDetectionConfidence: 0.5,
-    minTrackingConfidence: 0.5,
-    refineLandmarks: true
+    modelComplexity: 1, smoothLandmarks: true,
+    minDetectionConfidence: 0.5, minTrackingConfidence: 0.5, refineLandmarks: true
   });
   holistic.onResults((results) => {
     try {
@@ -297,38 +135,46 @@ function initMediaPipe() {
       drawPoints(Object.values(getFaceReferencePoints(results) || {}), "#00D2FF", 4);
       if (running) collectFrame(results);
     } catch (err) {
-      console.error("影片特徵提取或推論異常:", err);
+      console.error("特徵提取或推論異常:", err);
       showResult(`辨識錯誤：${err.message}`, "#ff3333");
     }
   });
 }
 
-// ===== 鏡頭控制 =====
+function finishGesture() {
+  if (lostCount) sequence.splice(-lostCount);   // 去掉結尾沒有手的幀
+  try { predict(); } catch (err) { console.error(err); showResult(`辨識錯誤：${err.message}`, "#ff3333"); }
+  resetSequence();
+}
+
+function collectFrame(results) {
+  const hasHand = results.leftHandLandmarks || results.rightHandLandmarks;
+  if (!hasHand && !sequence.length) return;
+  sequence.push(extractNormalizedKeypoints(results));
+  if (hasHand) { handFrames++; lostCount = 0; } else { lostCount++; }
+  if (lostCount >= END_AFTER_LOST || sequence.length >= MAX_FRAMES) finishGesture();
+}
+
 async function processFrame() {
   if (!running) return;
   const now = performance.now();
   if (!isProcessing && videoElement.readyState >= 2 && now - lastProcessingTime >= FRAME_INTERVAL) {
     isProcessing = true;
     lastProcessingTime = now;
-    try {
-      await holistic.send({ image: videoElement });
-    } catch (err) {
-      console.error("MediaPipe 處理失敗:", err);
-    } finally {
-      isProcessing = false;
-    }
+    try { await holistic.send({ image: videoElement }); }
+    catch (err) { console.error("MediaPipe 處理失敗:", err); }
+    finally { isProcessing = false; }
   }
   if (running) animationFrameId = requestAnimationFrame(processFrame);
 }
 
 async function startCamera() {
-  if (running || !model) return;
+  if (running || !modelReady) return;
   startBtn.disabled = true;
   try {
     initMediaPipe();
     stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 480 } },
-      audio: false
+      video: { width: { ideal: 640 }, height: { ideal: 480 } }, audio: false
     });
     videoElement.srcObject = stream;
     await videoElement.play();
