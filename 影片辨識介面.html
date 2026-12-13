@@ -67,8 +67,8 @@
 
 <script>
 // ===== 模型設定 =====
-const MODEL_URL = "./tfjs_output_21_fixed/model.json";
-const LABELS_URL = "./tfjs_output_21_fixed/labels.json";
+const MODEL_URL = "./tfjs_output/model.json";
+const LABELS_URL = "./tfjs_output/labels.json";
 let LABELS = [];               
 const CONF_THRESHOLD = 0.5;    // 低於此信心度視為不確定
 const MIN_HAND_FRAMES = 8;     // 有手的畫面少於此數不推論
@@ -76,6 +76,7 @@ const MIN_HAND_FRAMES = 8;     // 有手的畫面少於此數不推論
 const TARGET_FPS = 20;
 const FRAME_INTERVAL = 1000 / TARGET_FPS;
 const FEATURE_DIM = 198;
+const MODEL_DIM = FEATURE_DIM * 2;
 
 const $ = (id) => document.getElementById(id);
 const videoElement = $('input_video');
@@ -123,8 +124,8 @@ async function loadModel() {
       : await tf.loadLayersModel(MODEL_URL);
 
     const shape = model.inputs[0].shape; 
-    if (model.inputs.length !== 1 || shape.length !== 3 || shape[1] <= 0 || shape[2] !== FEATURE_DIM) {
-      throw new Error(`模型輸入為 ${JSON.stringify(shape)}，網頁提供的是 [1, 幀數, ${FEATURE_DIM}]`);
+    if (model.inputs.length !== 1 || shape.length !== 3 || shape[1] <= 0 || shape[2] !== MODEL_DIM) {
+      throw new Error(`模型輸入為 ${JSON.stringify(shape)}，網頁提供的是 [1, 幀數, ${MODEL_DIM}]`);
     }
     seqLen = shape[1];
     console.log("模型輸入形狀:", shape);
@@ -163,13 +164,16 @@ function predict() {
   const step = (sequence.length - 1) / Math.max(seqLen - 1, 1);
   const frames = Array.from({ length: seqLen }, (_, i) => sequence[Math.round(i * step)]);
 
+  // 每幀接上 198 維有效性遮罩：有偵測到 = 1，缺失（補 0）= 0
+  const input396 = frames.map((f) => f.concat(f.map((v) => (v !== 0 ? 1 : 0))));
+
   let probs = tf.tidy(() => {
-    const input = tf.tensor3d([frames], [1, seqLen, FEATURE_DIM]);
+    const input = tf.tensor3d([input396], [1, seqLen, MODEL_DIM]);
     const output = model.predict(input);
     return Array.from((Array.isArray(output) ? output[0] : output).dataSync());
   });
 
-  // 若模型輸出不是機率（沒有 softmax 層
+  // 若模型輸出不是機率（沒有 softmax 層）
   const sum = probs.reduce((a, b) => a + b, 0);
   if (probs.some((p) => p < 0) || Math.abs(sum - 1) > 0.01) {
     const max = Math.max(...probs);
